@@ -15,6 +15,7 @@ import {
   getSprintsForBoard,
   getIssueSprintMembership,
 } from '../services/sprint-service';
+import { generateDiagnosis } from '../services/diagnosis-service';
 
 const resolver = new Resolver();
 
@@ -66,8 +67,7 @@ resolver.define('getBoardSprints', async (req) => {
 });
 
 /**
- * Collects issue and board information
- * required for the board diagnostic engine.
+ * Collects Jira evidence and generates a diagnosis report.
  */
 resolver.define('runBoardDiagnosis', async (req) => {
   return execute(async () => {
@@ -92,13 +92,13 @@ resolver.define('runBoardDiagnosis', async (req) => {
     // Step 4: Retrieve saved filter details.
     const filter = await getFilterById(filterId);
 
-    // Step 5: Check whether the issue matches the board's saved filter.
+    // Step 5: Check whether the issue matches the saved filter.
     const filterCheck = await checkIssueAgainstJql(
       issue.id,
       filter.jql
     );
 
-    // Step 6: Retrieve board sprints only for non-Kanban boards.
+    // Step 6: Retrieve board sprints for non-Kanban boards.
     let sprints = [];
     let sprintStatus = 'Not applicable to Kanban boards';
 
@@ -116,8 +116,7 @@ resolver.define('runBoardDiagnosis', async (req) => {
       }
     }
 
-    // Step 7: Retrieve issue sprint membership
-    // and compare its sprint with the selected board.
+    // Step 7: Retrieve issue sprint membership.
     let issueSprintMembership = null;
     let issueSprintStatus =
       'Unable to retrieve issue sprint membership';
@@ -134,7 +133,22 @@ resolver.define('runBoardDiagnosis', async (req) => {
       );
     }
 
-    // Step 8: Return all collected evidence.
+    // Step 8: Generate diagnosis from collected evidence.
+   const diagnosis = generateDiagnosis({
+  filterCheck,
+  issueSprintMembership,
+  sprintStatus,
+  issueSprintStatus,
+  board: {
+    id: boardConfiguration.id,
+    name: boardConfiguration.name,
+    type: boardConfiguration.type,
+  },
+  issueStatus: issue.status,
+  columnConfig: boardConfiguration.columnConfig,
+});
+
+    // Step 9: Return evidence and diagnosis report.
     return {
       issue,
       board: {
@@ -149,6 +163,7 @@ resolver.define('runBoardDiagnosis', async (req) => {
       sprintStatus,
       issueSprintMembership,
       issueSprintStatus,
+      diagnosis,
     };
   });
 });

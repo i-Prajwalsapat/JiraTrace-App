@@ -45,14 +45,12 @@ const sprintCardStyles = xcss({
   padding: 'space.200',
 });
 
-// Fixed label column
 const detailLabelStyles = xcss({
   width: '180px',
   minWidth: '180px',
   flexShrink: 0,
 });
 
-// Value column takes the remaining space
 const detailValueStyles = xcss({
   flexGrow: 1,
   minWidth: 0,
@@ -85,7 +83,6 @@ const EvidenceSection = ({
   </Box>
 );
 
-// Consistent label and value alignment across the application
 const DetailRow = ({ label, value }) => {
   const displayValue =
     value !== undefined && value !== null && value !== ''
@@ -113,7 +110,6 @@ const DetailRow = ({ label, value }) => {
   );
 };
 
-// Reusable sprint information container
 const SprintCard = ({ sprint, showDates = false }) => (
   <Box xcss={sprintCardStyles}>
     <Stack space="space.150">
@@ -167,6 +163,86 @@ const SummaryItem = ({ title, value, description }) => (
       <Text color="color.text.subtle">
         {description}
       </Text>
+    </Stack>
+  </Box>
+);
+
+// --------------------------------------------------
+// Diagnosis report components
+// --------------------------------------------------
+
+const getSeverityColor = (severity) => {
+  switch (severity) {
+    case 'success':
+      return 'color.text.success';
+
+    case 'critical':
+      return 'color.text.danger';
+
+    case 'warning':
+      return 'color.text.warning';
+
+    case 'info':
+      return 'color.text.subtle';
+
+    default:
+      return 'color.text';
+  }
+};
+
+const getStatusLabel = (status) => {
+  const labels = {
+    passed: 'Passed',
+    problem_found: 'Problem found',
+    different_board: 'Different board',
+    not_mapped: 'Not mapped to a column',
+    historical: 'Historical',
+    not_in_sprint: 'Not in sprint',
+    inconclusive: 'Inconclusive',
+    unable_to_verify: 'Unable to verify',
+    checks_completed: 'Checks completed',
+    problems_found: 'Problems found',
+    needs_attention: 'Needs attention',
+  };
+
+  return labels[status] || status || 'Unavailable';
+};
+
+const DiagnosisFindingCard = ({ finding }) => (
+  <Box xcss={sprintCardStyles}>
+    <Stack space="space.200">
+      <Inline
+        alignBlock="center"
+        space="space.100"
+        shouldWrap
+      >
+        <Heading size="small">
+          {finding.title}
+        </Heading>
+
+        <Text color={getSeverityColor(finding.severity)}>
+          {getStatusLabel(finding.status)}
+        </Text>
+      </Inline>
+      
+<Stack space="space.100">
+  <DetailRow
+    label="Explanation"
+    value={finding.explanation || 'No explanation available.'}
+  />
+
+  <DetailRow
+    label="Supporting evidence"
+    value={finding.evidence || 'No evidence available.'}
+  />
+
+  <DetailRow
+    label="Recommended action"
+    value={finding.recommendation || 'No recommendation available.'}
+  />
+</Stack>
+
+
     </Stack>
   </Box>
 );
@@ -272,6 +348,9 @@ const App = () => {
   const membership = diagnosis?.issueSprintMembership;
   const currentSprint = membership?.currentSprint;
 
+  const diagnosisReport = diagnosis?.diagnosis;
+  const diagnosisFindings = diagnosisReport?.findings || [];
+
   const membershipLabel = membership
     ? membershipLabels[membership.membershipStatus] ||
       membership.membershipStatus ||
@@ -304,6 +383,10 @@ const App = () => {
     : membership
       ? 'No current sprint found'
       : 'Sprint information unavailable';
+
+  const overallStatusLabel = diagnosisReport
+    ? getStatusLabel(diagnosisReport.overallStatus)
+    : 'Unavailable';
 
   const canRunDiagnosis =
     issueKey.trim() &&
@@ -484,10 +567,87 @@ const App = () => {
               </Inline>
             </EvidenceSection>
 
-            {/* 03 Issue details */}
+            {/* 03 Diagnosis report */}
 
             <EvidenceSection
               number="03"
+              title="Diagnosis report"
+              description="Findings generated from the Jira evidence collected for this issue and board."
+            >
+              {diagnosisReport ? (
+                <Stack space="space.200">
+
+                  <Box xcss={sprintCardStyles}>
+                    <Stack space="space.150">
+                      <Heading size="medium">
+                        Overall result
+                      </Heading>
+
+                      <Text
+                        color={getSeverityColor(
+                          diagnosisReport.overallStatus === 'problems_found'
+                            ? 'critical'
+                            : diagnosisReport.overallStatus === 'needs_attention'
+                              ? 'warning'
+                              : 'success'
+                        )}
+                      >
+                        {overallStatusLabel}
+                      </Text>
+
+                      <DetailRow
+                        label="Total findings"
+                        value={diagnosisReport.summary?.totalFindings}
+                      />
+
+                      <DetailRow
+                        label="Problems"
+                        value={diagnosisReport.summary?.problems}
+                      />
+
+                      <DetailRow
+                        label="Warnings"
+                        value={diagnosisReport.summary?.warnings}
+                      />
+
+                      <DetailRow
+                        label="Inconclusive"
+                        value={diagnosisReport.summary?.inconclusive}
+                      />
+                    </Stack>
+                  </Box>
+
+                  <Heading size="small">
+                    Diagnostic findings
+                  </Heading>
+
+                  {diagnosisFindings.length > 0 ? (
+                    <Stack space="space.200">
+                      {diagnosisFindings.map((finding) => (
+                        <DiagnosisFindingCard
+                          key={finding.id}
+                          finding={finding}
+                        />
+                      ))}
+                    </Stack>
+                  ) : (
+                    <Text>
+                      No diagnostic findings were generated.
+                    </Text>
+                  )}
+                </Stack>
+              ) : (
+                <Text color="color.text.warning">
+                  The diagnosis report was not returned by the backend.
+                  Verify the resolver integration.
+                </Text>
+              )}
+            </EvidenceSection>
+
+            {/* 04 Issue details */}
+
+            <EvidenceSection
+              number="04"
               title="Issue details"
               description="Basic information retrieved for the selected Jira issue."
             >
@@ -514,10 +674,10 @@ const App = () => {
               </Stack>
             </EvidenceSection>
 
-            {/* 04 Board configuration */}
+            {/* 05 Board configuration */}
 
             <EvidenceSection
-              number="04"
+              number="05"
               title="Board configuration"
               description="Board information and sprint retrieval results."
             >
@@ -549,10 +709,10 @@ const App = () => {
               </Stack>
             </EvidenceSection>
 
-            {/* 05 Saved filter diagnosis */}
+            {/* 06 Saved filter diagnosis */}
 
             <EvidenceSection
-              number="05"
+              number="06"
               title="Saved filter diagnosis"
               description="Checks whether the issue matches the board's saved filter."
             >
@@ -567,22 +727,19 @@ const App = () => {
                   value={filterStatusLabel}
                 />
 
-                <Text color="color.text.subtle">
-                  Explanation
-                </Text>
+                <DetailRow
+    label="Explanation"
+    value={
+      diagnosis.filterCheck?.explanation ||
+      'No explanation available.'
+    }
+  />
 
-                <Text>
-                  {diagnosis.filterCheck?.explanation ||
-                    'No explanation available.'}
-                </Text>
+  <DetailRow
+    label="JQL"
+    value={diagnosis.filter?.jql || 'Unavailable'}
+  />
 
-                <Text color="color.text.subtle">
-                  JQL
-                </Text>
-
-                <Text>
-                  {diagnosis.filter?.jql || 'Unavailable'}
-                </Text>
 
                 {diagnosis.filterCheck?.errors?.map(
                   (item, index) => (
@@ -597,10 +754,10 @@ const App = () => {
               </Stack>
             </EvidenceSection>
 
-            {/* 06 Sprint diagnosis */}
+            {/* 07 Sprint diagnosis */}
 
             <EvidenceSection
-              number="06"
+              number="07"
               title="Sprint diagnosis"
               description="Checks sprint membership and compares sprint information with the selected board."
             >
@@ -620,8 +777,6 @@ const App = () => {
                   label="Selected board ID"
                   value={membership?.selectedBoardId}
                 />
-
-                {/* Current sprint */}
 
                 <Heading size="small">
                   Current sprint
@@ -655,8 +810,6 @@ const App = () => {
                   </Text>
                 )}
 
-                {/* Closed sprint history */}
-
                 <Heading size="small">
                   Closed sprint history
                 </Heading>
@@ -676,8 +829,6 @@ const App = () => {
                     No closed sprint history was returned.
                   </Text>
                 )}
-
-                {/* Board sprint list */}
 
                 <Heading size="small">
                   Board sprint list
