@@ -1,0 +1,719 @@
+
+import React, { useEffect, useState } from 'react';
+import ForgeReconciler, {
+  Text,
+  Heading,
+  Textfield,
+  Button,
+  Select,
+  Stack,
+  Inline,
+  Box,
+  Spinner,
+  xcss,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+
+// --------------------------------------------------
+// XCSS styles
+// --------------------------------------------------
+
+const summaryCardStyles = xcss({
+  backgroundColor: 'elevation.surface',
+  borderColor: 'color.border',
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderRadius: 'border.radius',
+  padding: 'space.200',
+  width: '18%',
+  minWidth: '160px',
+  flexGrow: 1,
+  display: 'block',
+});
+
+const evidenceSectionStyles = xcss({
+  width: '100%',
+  display: 'block',
+});
+
+const sprintCardStyles = xcss({
+  width: '100%',
+  borderColor: 'color.border',
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderRadius: 'border.radius',
+  padding: 'space.200',
+});
+
+// Fixed label column
+const detailLabelStyles = xcss({
+  width: '180px',
+  minWidth: '180px',
+  flexShrink: 0,
+});
+
+// Value column takes the remaining space
+const detailValueStyles = xcss({
+  flexGrow: 1,
+  minWidth: 0,
+});
+
+// --------------------------------------------------
+// Reusable components
+// --------------------------------------------------
+
+const EvidenceSection = ({
+  number,
+  title,
+  description,
+  children,
+}) => (
+  <Box xcss={evidenceSectionStyles}>
+    <Stack space="space.200">
+      <Heading size="medium">
+        {number} {title}
+      </Heading>
+
+      {description && (
+        <Text color="color.text.subtle">
+          {description}
+        </Text>
+      )}
+
+      {children}
+    </Stack>
+  </Box>
+);
+
+// Consistent label and value alignment across the application
+const DetailRow = ({ label, value }) => {
+  const displayValue =
+    value !== undefined && value !== null && value !== ''
+      ? String(value)
+      : 'Unavailable';
+
+  return (
+    <Inline
+      space="space.100"
+      alignBlock="start"
+      shouldWrap={false}
+    >
+      <Box xcss={detailLabelStyles}>
+        <Text color="color.text.subtle" maxLines={1}>
+          {label}:
+        </Text>
+      </Box>
+
+      <Box xcss={detailValueStyles}>
+        <Text>
+          {displayValue}
+        </Text>
+      </Box>
+    </Inline>
+  );
+};
+
+// Reusable sprint information container
+const SprintCard = ({ sprint, showDates = false }) => (
+  <Box xcss={sprintCardStyles}>
+    <Stack space="space.150">
+      <Heading size="small">
+        {sprint.name || 'Unnamed sprint'}
+      </Heading>
+
+      <DetailRow
+        label="State"
+        value={sprint.state}
+      />
+
+      <DetailRow
+        label="Sprint ID"
+        value={sprint.id}
+      />
+
+      <DetailRow
+        label="Origin board"
+        value={sprint.originBoardId}
+      />
+
+      {showDates && (
+        <>
+          <DetailRow
+            label="Start date"
+            value={sprint.startDate}
+          />
+
+          <DetailRow
+            label="End date"
+            value={sprint.endDate}
+          />
+        </>
+      )}
+    </Stack>
+  </Box>
+);
+
+const SummaryItem = ({ title, value, description }) => (
+  <Box xcss={summaryCardStyles}>
+    <Stack space="space.100">
+      <Text color="color.text.subtle">
+        {title}
+      </Text>
+
+      <Heading size="medium">
+        {value}
+      </Heading>
+
+      <Text color="color.text.subtle">
+        {description}
+      </Text>
+    </Stack>
+  </Box>
+);
+
+// --------------------------------------------------
+// Main application
+// --------------------------------------------------
+
+const App = () => {
+  const [issueKey, setIssueKey] = useState('');
+  const [boards, setBoards] = useState([]);
+  const [selectedBoard, setSelectedBoard] = useState('');
+  const [loadingBoards, setLoadingBoards] = useState(true);
+  const [loadingDiagnosis, setLoadingDiagnosis] = useState(false);
+  const [error, setError] = useState('');
+  const [diagnosis, setDiagnosis] = useState(null);
+  const [diagnosisError, setDiagnosisError] = useState('');
+
+  // --------------------------------------------------
+  // Load Jira boards
+  // --------------------------------------------------
+
+  useEffect(() => {
+    const loadBoards = async () => {
+      try {
+        const response = await invoke('getBoards');
+
+        if (response.success) {
+          const options = response.data.map((board) => ({
+            label: `${board.name} (${board.type})`,
+            value: String(board.id),
+          }));
+
+          setBoards(options);
+        } else {
+          setError(
+            response.error?.message ||
+            'Unable to load Jira boards.'
+          );
+        }
+      } catch (err) {
+        setError('Unable to load Jira boards.');
+      } finally {
+        setLoadingBoards(false);
+      }
+    };
+
+    loadBoards();
+  }, []);
+
+  // --------------------------------------------------
+  // Run diagnosis
+  // --------------------------------------------------
+
+  const runDiagnosis = async () => {
+    setLoadingDiagnosis(true);
+    setDiagnosis(null);
+    setDiagnosisError('');
+
+    try {
+      const response = await invoke('runBoardDiagnosis', {
+        issueKey: issueKey.trim(),
+        boardId: selectedBoard,
+      });
+
+      if (response.success) {
+        setDiagnosis(response.data);
+      } else {
+        setDiagnosisError(
+          response.error?.message ||
+          'Diagnosis could not be completed.'
+        );
+      }
+    } catch (err) {
+      setDiagnosisError(
+        'Unable to run the diagnosis. Please try again.'
+      );
+    } finally {
+      setLoadingDiagnosis(false);
+    }
+  };
+
+  // --------------------------------------------------
+  // Diagnosis labels
+  // --------------------------------------------------
+
+  const membershipLabels = {
+    in_active_sprint: 'Active sprint',
+    in_future_sprint: 'Future sprint',
+    previously_in_closed_sprint: 'Previously in closed sprint',
+    not_in_any_sprint: 'Not assigned to a sprint',
+    in_sprint_unknown_state: 'Unknown sprint state',
+  };
+
+  const boardComparisonLabels = {
+    same_board: 'Same board',
+    different_board: 'Different board',
+    unknown: 'Unknown board',
+    not_applicable: 'Not applicable',
+  };
+
+  const filterStatus = diagnosis?.filterCheck?.status;
+  const membership = diagnosis?.issueSprintMembership;
+  const currentSprint = membership?.currentSprint;
+
+  const membershipLabel = membership
+    ? membershipLabels[membership.membershipStatus] ||
+      membership.membershipStatus ||
+      'Unavailable'
+    : 'Unavailable';
+
+  const comparisonLabel = membership
+    ? boardComparisonLabels[membership.sprintBoardStatus] ||
+      membership.sprintBoardStatus ||
+      'Unavailable'
+    : 'Unavailable';
+
+  const filterStatusLabel =
+    filterStatus === 'included'
+      ? 'Included'
+      : filterStatus === 'excluded'
+        ? 'Excluded'
+        : filterStatus || 'Unavailable';
+
+  const filterDescription =
+    filterStatus === 'included'
+      ? 'The issue matches the saved board filter.'
+      : filterStatus === 'excluded'
+        ? 'The issue does not match the saved board filter.'
+        : diagnosis?.filterCheck?.explanation ||
+          'Filter result unavailable.';
+
+  const sprintDescription = currentSprint
+    ? `${currentSprint.name} (${currentSprint.state})`
+    : membership
+      ? 'No current sprint found'
+      : 'Sprint information unavailable';
+
+  const canRunDiagnosis =
+    issueKey.trim() &&
+    selectedBoard &&
+    !loadingDiagnosis &&
+    !loadingBoards;
+
+  // --------------------------------------------------
+  // UI
+  // --------------------------------------------------
+
+  return (
+    <Box padding="space.300">
+      <Stack space="space.300">
+
+        {/* Header */}
+
+        <Stack space="space.100">
+          <Heading size="xlarge">
+            JiraTrace
+          </Heading>
+
+          <Heading size="medium">
+            Jira Issue Diagnosis
+          </Heading>
+
+          <Text color="color.text.subtle">
+            Understand why an issue is not appearing or behaving
+            as expected on a Jira board.
+          </Text>
+        </Stack>
+
+        {/* Diagnosis form */}
+
+        <EvidenceSection
+          number="01"
+          title="Start a diagnosis"
+          description="Enter an issue key and select the Jira board you want to investigate."
+        >
+          <Stack space="space.100">
+            <Stack space="space.100">
+              <Text>Issue key</Text>
+
+              <Textfield
+                name="issueKey"
+                placeholder="Example: PROJ-123"
+                value={issueKey}
+                onChange={(event) =>
+                  setIssueKey(event.target.value)
+                }
+              />
+            </Stack>
+
+            <Stack space="space.100">
+              <Text>Select Jira board</Text>
+
+              {loadingBoards ? (
+                <Spinner />
+              ) : (
+                <Select
+                  name="board"
+                  placeholder="Choose a Jira board"
+                  options={boards}
+                  value={boards.find(
+                    (board) => board.value === selectedBoard
+                  )}
+                  onChange={(option) =>
+                    setSelectedBoard(option ? option.value : '')
+                  }
+                />
+              )}
+            </Stack>
+
+            {error && (
+              <Text color="color.text.danger">
+                {error}
+              </Text>
+            )}
+
+            <Inline>
+              <Button
+                appearance="primary"
+                isDisabled={!canRunDiagnosis}
+                onClick={runDiagnosis}
+              >
+                {loadingDiagnosis ? 'Diagnosing...' : 'Run diagnosis'}
+              </Button>
+            </Inline>
+          </Stack>
+        </EvidenceSection>
+
+        {/* Loading */}
+
+        {loadingDiagnosis && (
+          <Inline alignBlock="center" space="space.100">
+            <Spinner />
+            <Text>Collecting evidence from Jira...</Text>
+          </Inline>
+        )}
+
+        {/* Errors */}
+
+        {diagnosisError && (
+          <Text color="color.text.danger">
+            {diagnosisError}
+          </Text>
+        )}
+
+        {/* Results */}
+
+        {diagnosis && (
+          <Stack space="space.300">
+
+            <Stack space="space.100">
+              <Heading size="large">
+                Diagnosis overview
+              </Heading>
+
+              <Text color="color.text.subtle">
+                Results for {diagnosis.issue?.key || 'Unknown issue'}
+                {' '}on {diagnosis.board?.name || 'Unknown board'}
+              </Text>
+            </Stack>
+
+            {/* 02 Summary */}
+
+            <EvidenceSection
+              number="02"
+              title="Summary"
+              description="A quick overview of the retrieved diagnosis results."
+            >
+              <Inline
+                grow="fill"
+                space="space.200"
+                rowSpace="space.200"
+                shouldWrap
+                alignBlock="stretch"
+              >
+                <SummaryItem
+                  title="Issue"
+                  value={diagnosis.issue?.key || 'Unavailable'}
+                  description={
+                    diagnosis.issue?.status?.name ||
+                    'Status unavailable'
+                  }
+                />
+
+                <SummaryItem
+                  title="Selected board"
+                  value={diagnosis.board?.name || 'Unavailable'}
+                  description={
+                    diagnosis.board?.type ||
+                    'Board type unavailable'
+                  }
+                />
+
+                <SummaryItem
+                  title="Board filter"
+                  value={filterStatusLabel}
+                  description={filterDescription}
+                />
+
+                <SummaryItem
+                  title="Sprint membership"
+                  value={membershipLabel}
+                  description={sprintDescription}
+                />
+
+                <SummaryItem
+                  title="Sprint board"
+                  value={comparisonLabel}
+                  description={
+                    membership?.currentSprintOriginBoardId != null
+                      ? `Origin board ID: ${membership.currentSprintOriginBoardId}`
+                      : 'Origin board unavailable'
+                  }
+                />
+              </Inline>
+            </EvidenceSection>
+
+            {/* 03 Issue details */}
+
+            <EvidenceSection
+              number="03"
+              title="Issue details"
+              description="Basic information retrieved for the selected Jira issue."
+            >
+              <Stack space="space.100">
+                <DetailRow
+                  label="Issue key"
+                  value={diagnosis.issue?.key}
+                />
+
+                <DetailRow
+                  label="Summary"
+                  value={diagnosis.issue?.summary}
+                />
+
+                <DetailRow
+                  label="Status"
+                  value={diagnosis.issue?.status?.name}
+                />
+
+                <DetailRow
+                  label="Project"
+                  value={diagnosis.issue?.project?.name}
+                />
+              </Stack>
+            </EvidenceSection>
+
+            {/* 04 Board configuration */}
+
+            <EvidenceSection
+              number="04"
+              title="Board configuration"
+              description="Board information and sprint retrieval results."
+            >
+              <Stack space="space.100">
+                <DetailRow
+                  label="Board name"
+                  value={diagnosis.board?.name}
+                />
+
+                <DetailRow
+                  label="Board ID"
+                  value={diagnosis.board?.id}
+                />
+
+                <DetailRow
+                  label="Board type"
+                  value={diagnosis.board?.type}
+                />
+
+                <DetailRow
+                  label="Sprint retrieval"
+                  value={diagnosis.sprintStatus}
+                />
+
+                <DetailRow
+                  label="Total board sprints"
+                  value={diagnosis.sprints?.length ?? 0}
+                />
+              </Stack>
+            </EvidenceSection>
+
+            {/* 05 Saved filter diagnosis */}
+
+            <EvidenceSection
+              number="05"
+              title="Saved filter diagnosis"
+              description="Checks whether the issue matches the board's saved filter."
+            >
+              <Stack space="space.100">
+                <DetailRow
+                  label="Filter name"
+                  value={diagnosis.filter?.name}
+                />
+
+                <DetailRow
+                  label="Filter result"
+                  value={filterStatusLabel}
+                />
+
+                <Text color="color.text.subtle">
+                  Explanation
+                </Text>
+
+                <Text>
+                  {diagnosis.filterCheck?.explanation ||
+                    'No explanation available.'}
+                </Text>
+
+                <Text color="color.text.subtle">
+                  JQL
+                </Text>
+
+                <Text>
+                  {diagnosis.filter?.jql || 'Unavailable'}
+                </Text>
+
+                {diagnosis.filterCheck?.errors?.map(
+                  (item, index) => (
+                    <Text
+                      key={index}
+                      color="color.text.danger"
+                    >
+                      {item}
+                    </Text>
+                  )
+                )}
+              </Stack>
+            </EvidenceSection>
+
+            {/* 06 Sprint diagnosis */}
+
+            <EvidenceSection
+              number="06"
+              title="Sprint diagnosis"
+              description="Checks sprint membership and compares sprint information with the selected board."
+            >
+              <Stack space="space.200">
+
+                <DetailRow
+                  label="Membership retrieval"
+                  value={diagnosis.issueSprintStatus}
+                />
+
+                <DetailRow
+                  label="Membership status"
+                  value={membershipLabel}
+                />
+
+                <DetailRow
+                  label="Selected board ID"
+                  value={membership?.selectedBoardId}
+                />
+
+                {/* Current sprint */}
+
+                <Heading size="small">
+                  Current sprint
+                </Heading>
+
+                {currentSprint ? (
+                  <SprintCard
+                    sprint={{
+                      ...currentSprint,
+                      originBoardId:
+                        membership?.currentSprintOriginBoardId ??
+                        currentSprint.originBoardId,
+                    }}
+                  />
+                ) : (
+                  <Text>
+                    No current sprint was returned for this issue.
+                  </Text>
+                )}
+
+                <DetailRow
+                  label="Board comparison"
+                  value={comparisonLabel}
+                />
+
+                {membership?.sprintBoardStatus === 'different_board' && (
+                  <Text color="color.text.warning">
+                    This sprint is associated with a different board.
+                    This alone does not mean the issue is excluded
+                    from the selected board.
+                  </Text>
+                )}
+
+                {/* Closed sprint history */}
+
+                <Heading size="small">
+                  Closed sprint history
+                </Heading>
+
+                {membership?.closedSprints?.length > 0 ? (
+                  <Stack space="space.200">
+                    {membership.closedSprints.map((sprint) => (
+                      <SprintCard
+                        key={sprint.id}
+                        sprint={sprint}
+                        showDates
+                      />
+                    ))}
+                  </Stack>
+                ) : (
+                  <Text>
+                    No closed sprint history was returned.
+                  </Text>
+                )}
+
+                {/* Board sprint list */}
+
+                <Heading size="small">
+                  Board sprint list
+                </Heading>
+
+                {diagnosis.sprints?.length > 0 ? (
+                  <Stack space="space.200">
+                    {diagnosis.sprints.map((sprint) => (
+                      <SprintCard
+                        key={sprint.id}
+                        sprint={sprint}
+                      />
+                    ))}
+                  </Stack>
+                ) : (
+                  <Text>
+                    No board sprints were returned.
+                  </Text>
+                )}
+
+              </Stack>
+            </EvidenceSection>
+
+          </Stack>
+        )}
+      </Stack>
+    </Box>
+  );
+};
+
+// --------------------------------------------------
+// Forge entry point
+// --------------------------------------------------
+
+ForgeReconciler.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
